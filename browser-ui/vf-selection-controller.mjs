@@ -5,7 +5,7 @@ import {unionOutlines,validateRings,regionIntersectsRectangle} from './vf-select
 // Object adapters own stable IDs, explicit click targets, hit geometry and
 // projected regions. This controller owns interaction and presentation only.
 export function createSelectionController({enabled=true,detailThreshold=48,hysteresis=8,
-  selectionColor='#00ffff',selectionRadius=DEFAULT_PLOT_STROKE.gap+DEFAULT_PLOT_STROKE.width/2,ringWidth=DEFAULT_PLOT_STROKE.width,stroke=null,getStrokeContext=()=>strokeContext()}={}) {
+  selectionColor='#00ffff',snapColor='#ffad42',selectionRadius=DEFAULT_PLOT_STROKE.gap+DEFAULT_PLOT_STROKE.width/2,ringWidth=DEFAULT_PLOT_STROKE.width,stroke=null,getStrokeContext=()=>strokeContext()}={}) {
   if(![detailThreshold,hysteresis,selectionRadius,ringWidth].every(Number.isFinite)||detailThreshold<=0||hysteresis<0||hysteresis>=detailThreshold||selectionRadius<0||ringWidth<=0)throw new RangeError('invalid selection metrics');
   let objects=new Map(),scope=null,selected=new Set(),detailed=new Map(),disposed=false,revision=0;
   // Bounded, private prepared geometry. Adapters may return mutable arrays and
@@ -30,9 +30,9 @@ export function createSelectionController({enabled=true,detailThreshold=48,hyste
     const paths=unionOutlines(content,{padding,tolerance});
     prepared.set(slot,{key,paths});return paths;
   }
-  function collect() {
+  function collect(exclude=null) {
     const regions=[];
-    for(const id of selected){const object=objects.get(id);regions.push(...object.regions());
+    for(const id of selected){if(exclude?.has(id))continue;const object=objects.get(id);regions.push(...object.regions());
       const size=object.detailSize?.()??0,prior=detailed.get(id)===true;
       detailed.set(id,prior?size>detailThreshold-hysteresis:size>=detailThreshold+hysteresis);
     }
@@ -116,15 +116,25 @@ export function createSelectionController({enabled=true,detailThreshold=48,hyste
     live();const regions=collect();
     const m=metrics();return copyPaths(prepare('outline',regions,m.radius,[m,detailState()],m.tolerance));
   }
-  function render(scene,{pixelRatio=1,coordinateSpace='device-pixel'}={}) {
+  function render(scene,{pixelRatio=1,coordinateSpace='device-pixel',snapIds=[],snap_color=snapColor,selection_color=selectionColor}={}) {
     if(!Number.isFinite(pixelRatio)||pixelRatio<=0)throw new RangeError('positive pixel ratio required');
     if(!['css-pixel','device-pixel'].includes(coordinateSpace))throw TypeError('selection coordinate space');
     const outputRatio=coordinateSpace==='css-pixel'?1:pixelRatio;
-    live();const regions=collect();
-    const m=metrics();const paths=copyPaths(prepare('outline',regions,m.radius,[pixelRatio,m,detailState()],m.tolerance));
-    paths.forEach((path,i)=>scene.selectionContour(scope,`selection-union:${i}`,path.map(p=>p.map(x=>x*outputRatio)),selectionColor,outputRatio,{selectionRadius:0,ringWidth:m.width,coveragePixelRatio:pixelRatio}));
-    const details=[...selected].filter(id=>detailed.get(id)).flatMap(id=>objects.get(id).detailRegions?.()??[]);
-    prepare('detail',details,0,[pixelRatio,detailState()]).forEach((path,i)=>scene.selectionContour(scope,`selection-detail:${i}`,path.map(p=>p.map(x=>x*outputRatio)),selectionColor,outputRatio,{selectionRadius:0,ringWidth:m.width,coveragePixelRatio:pixelRatio}));
+    live();
+    const snapping=new Set(snapIds);
+    const m=metrics();
+    const draw=(name,paths,color)=>paths.forEach((path,i)=>scene.selectionContour(scope,
+      'selection-'+name+':'+i,path.map(p=>p.map(x=>x*outputRatio)),color,outputRatio,
+      {selectionRadius:0,ringWidth:m.width,coveragePixelRatio:pixelRatio}));
+    const regions=collect(snapping);
+    const paths=copyPaths(prepare('outline',regions,m.radius,[pixelRatio,m,detailState()],m.tolerance));
+    draw('union',paths,selection_color);
+    const details=[...selected].filter(id=>!snapping.has(id)&&detailed.get(id)).flatMap(id=>objects.get(id).detailRegions?.()??[]);
+    draw('detail',prepare('detail',details,0,[pixelRatio,detailState()]),selection_color);
+    if(snapping.size){
+      const participants=[...snapping].flatMap(id=>objects.get(id)?.regions()??[]);
+      draw('snap',prepare('snap',participants,m.radius,[pixelRatio,m],m.tolerance),snap_color);
+    }
     return paths;
   }
   function layerPaths(){

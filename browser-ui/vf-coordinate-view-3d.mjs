@@ -13,9 +13,11 @@ const vkfAxis3d = createJsAxis3DKernelAdapter();
 
 export function createCoordinateView3d({
   bounds,
+  drawingPlaneZ = null,
   gridSpacing = DEFAULT_GRID_SPACING
 } = {}) {
   let viewport = { width: 1, height: 1 };
+  if(drawingPlaneZ!==null&&!Number.isFinite(drawingPlaneZ))throw TypeError('drawingPlaneZ must be finite');
   let camera = initialCamera(bounds);
   let initialized = false;
 
@@ -50,6 +52,11 @@ export function createCoordinateView3d({
         scale3(basis.up, -(finite(screen?.[1], viewport.height / 2) - viewport.height / 2) / pixelsPerUnit)
       )
     );
+    if(drawingPlaneZ!==null&&!options.planePoint){
+      if(Math.abs(basis.forward[2])<1e-8)return null;
+      const t=(drawingPlaneZ-base[2])/basis.forward[2];
+      return [base[0]+t*basis.forward[0],base[1]+t*basis.forward[1],drawingPlaneZ];
+    }
     return add3(base, scale3(basis.forward, dot3(subtract3(planePoint, base), basis.forward)));
   }
 
@@ -150,12 +157,18 @@ export function createCoordinateView3d({
     });
   }
 
-  function zoomAt(_screen, wheelDelta) {
+  function zoomAt(screen, wheelDelta) {
+    const anchor=drawingPlaneZ===null?null:screenToWorld(screen);
     camera.ortho_scale = clamp(
       camera.ortho_scale * Math.exp(finite(wheelDelta, 0) * 0.0015),
       MIN_ORTHO_SCALE,
       MAX_ORTHO_SCALE
     );
+    if(anchor){
+      const offset=subtract3(anchor,screenToWorld(screen));
+      camera.pos=add3(camera.pos,offset);
+      camera.target=add3(camera.target,offset);
+    }
     return snapshot();
   }
 
@@ -182,7 +195,7 @@ export function createCoordinateView3d({
       finite(current?.[0], 0),
       finite(current?.[1], 0)
     );
-    vkfAxis3d.snapViewDirectionToNearestAxis(
+    if(drawingPlaneZ===null)vkfAxis3d.snapViewDirectionToNearestAxis(
       camera,
       { mode: 'crosshair' },
       { snapAngleDeg: AXIS_VIEW_SNAP_ANGLE_DEG }

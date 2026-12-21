@@ -57,3 +57,26 @@ test('native selection binding handles Ctrl+A and Ctrl+click with disabled objec
   assert.deepEqual(controller.selection(),['a']);
   close();controller.dispose();
 });
+
+test('all participants use the configurable snap ring without changing selection',()=>{
+  const controller=createSelectionController({snapColor:'#ffc400'});
+  const ids=['vertex','edge','face','other'];
+  controller.replace('v',ids.map((id,i)=>({id,regions:()=>[{rings:[[[i*30,0],[i*30+6,0],[i*30,6]]]}]})));
+  controller.selectId('vertex');
+  controller.selectId('other',{shiftKey:true});
+  const colors=[];
+  const scene={selectionContour:(_scope,_id,_path,color)=>colors.push(color)};
+  controller.render(scene,{snapIds:ids.slice(0,3)});
+  assert.deepEqual(colors,['#00ffff','#ffc400','#ffc400','#ffc400']);
+  colors.length=0;
+  controller.render(scene);
+  assert.deepEqual(colors,['#00ffff','#00ffff']);
+  assert.deepEqual(controller.selection(),['vertex','other']);
+});
+test('a point snapped to a shared edge includes both incident faces in the same preview',async()=>{
+  const {snapParticipants}=await import('../browser-ui/vf-planar-edit.mjs');
+  const graph={edges:{ab:['a','b']},faces:{top:['a','b','c'],bottom:['a','d','b'],other:['a','u','v']}};
+  assert.deepEqual(snapParticipants(graph,'moving',{edge:'ab'}),['moving','ab','top','bottom']);
+  assert.deepEqual(snapParticipants(graph,'moving',{vertex:'b'}),['moving','b']);
+  assert.deepEqual(snapParticipants(graph,'moving',null),[]);
+});

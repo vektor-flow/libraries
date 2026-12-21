@@ -14,7 +14,7 @@ import {createRetainedPlotView} from './vf-retained-plot-view.mjs';
 // A bounded native presentation for compiler-produced retained field geometry.
 // The caller owns compilation, timed execution and authored source. Toolbar is a reusable075 library mount, with real optional capture providers.
 export async function mountRetainedPlot(container, packet, {
-  dimensions = null, bounds, selectionEnabled = false, selectionMode = 'pan', selectionToolbar = false, selectionStroke = null, selectionColor = '#00ffff', onSelectionChange = () => {},
+  dimensions = null, bounds, selectionEnabled = false, selectionMode = 'pan', selectionToolbar = false, selectionStroke = null, selectionColor = '#00ffff', snapColor, onSelectionChange = () => {},
   interaction = null, onInteractionChange = () => {}, onDockInteraction = () => {},
   toolbar = true, toolbarPosition='auto', inset=true, nativeTypography=null, nativeCoordinates=true, coords=true, plotLabels=null, animation = null, pairedCapture = null, vectorCapture = false, pdfPolicy = {}, onToolbarError = () => {}, elapsedSeconds = 0, layerTimeOffsets = {}
 } = {}) {
@@ -84,7 +84,7 @@ export async function mountRetainedPlot(container, packet, {
   const media=createSceneMediaCapture({fallbackCanvas:()=>canvas,
     captureRendererFrame:()=>renderer.capturePNG(),document:container.ownerDocument,
     MediaRecorderClass:container.ownerDocument.defaultView.MediaRecorder});
-  const view=createRetainedPlotView({coordinates,renderer,selectionColor,selectionStroke});
+  const view=createRetainedPlotView({coordinates,renderer,selectionColor,snapColor,selectionStroke});
   view.selectionController.setEnabled(selectionEnabled);
   const marquee=mountSelectionMarquee(canvas,{color:selectionColor});
   const getInteractionMode=()=>unbindSelection.getMode?.()??selectionMode;

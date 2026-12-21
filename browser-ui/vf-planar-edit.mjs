@@ -32,7 +32,7 @@ export function joinVertex({points,edges,faces},id,hit,newId){
     points[id]=position;
     edges[edge]=[a,id];edges[newId()]=[id,b];
     for(const loop of Object.values(faces)){
-      const i=loop.findIndex((v,i)=>v===a&&loop[(i+1)%loop.length]===b||v===b&&loop[(i+1)%loop.length]===a);
+      const i=boundaryIndex(loop,a,b);
       if(i>=0)loop.splice(i+1,0,id);
     }
   }else if(vertex&&vertex!==id){
@@ -60,4 +60,19 @@ export function selectionNeighbours({points,edges,faces},id){
   if(!items[id])return [];
   const members=new Set(items[id]);
   return Object.keys(items).filter(key=>key!==id&&items[key].filter(v=>members.has(v)).length>=(items===edges?1:2));
+}
+
+export function snapParticipants({edges,faces},moving,hit){
+  if(!hit)return [];
+  if(hit.vertex)return [moving,hit.vertex];
+  const [a,b]=edges[hit.edge];
+  const adjacent=Object.keys(faces).filter(key=>boundaryIndex(faces[key],a,b)>=0);
+  return [moving,hit.edge,...adjacent];
+}
+
+function boundaryIndex(loop,a,b){
+  return loop.findIndex((v,i)=>{
+    const next=loop[(i+1)%loop.length];
+    return v===a&&next===b||v===b&&next===a;
+  });
 }

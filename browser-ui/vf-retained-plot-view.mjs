@@ -8,12 +8,14 @@ import {createRetainedTimeProjection} from './vf-retained-layer-time.mjs';
 // Presentation of compiler-owned field_mesh values. Geometry and physics are
 // supplied by Frame.add/World; this view never evaluates source or steps a World.
 export function createRetainedPlotView({ coordinates, renderer, pixelRatio = ()=>globalThis.devicePixelRatio || 1,
-  selectionColor = '#00ffff', selectionRadius = DEFAULT_PLOT_STROKE.gap+DEFAULT_PLOT_STROKE.width/2, ringWidth = DEFAULT_PLOT_STROKE.width, selectionStroke = null } = {}) {
+  selectionColor = '#00ffff', snapColor, selectionRadius = DEFAULT_PLOT_STROKE.gap+DEFAULT_PLOT_STROKE.width/2, ringWidth = DEFAULT_PLOT_STROKE.width, selectionStroke = null } = {}) {
   if (typeof coordinates?.worldToScreen !== 'function') throw new TypeError('coordinates must project world positions');
   const deviceRatio=()=>{const r=typeof pixelRatio==='function'?pixelRatio():pixelRatio;if(!Number.isFinite(r)||r<=0)throw RangeError('pixelRatio must be positive');return r};deviceRatio();
   const scene = createRetainedGeometryScene();
+  const screen={worldToScreen:point=>point.slice(0,2)};
   let frame = null;
   let meshes = [];
+  let colors={};
   let nativeLabelLayer=null,labelObjects=[];
   function syncNativeLabels(){const objects=nativeLabelLayer?.selectionObjects()??[];if(objects.length===labelObjects.length&&objects.every((v,i)=>v===labelObjects[i]))return;labelObjects=objects;selectionController.registerObjects("native-label-layer",objects);}
   let arenaProjection = null,coordinateRevision=null;
@@ -23,7 +25,7 @@ export function createRetainedPlotView({ coordinates, renderer, pixelRatio = ()=
     replace(projected.scene);arenaProjection=projection;
   }
   const getStrokeContext=()=>strokeContext({coordinates,pixelRatio:deviceRatio()});
-  const selectionController=createSelectionController({selectionColor,selectionRadius,ringWidth,stroke:selectionStroke,getStrokeContext});
+  const selectionController=createSelectionController({selectionColor,snapColor,selectionRadius,ringWidth,stroke:selectionStroke,getStrokeContext});
 
   function replace(next) {
     if (!next || typeof next.frame !== 'string' || !Array.isArray(next.meshes)) throw new TypeError('retained scene requires a frame and meshes');
@@ -46,12 +48,15 @@ export function createRetainedPlotView({ coordinates, renderer, pixelRatio = ()=
       }
       const curve = mesh.analytic_curve === undefined ? null : curveContract(mesh.analytic_curve);
       if (curve && (mesh.selectable || mesh.draggable || !['line-list','line-strip'].includes(topology))) throw TypeError('analytic curve interaction/topology unsupported');
-      return {curve, neighbours:mesh.neighbours, id: mesh.id, pickable: mesh.pickable !== false, selectable:mesh.selectable === true, draggable:mesh.draggable === true, points, colors, indices, topology, sizeSpace:mesh.marker_space || 'pixel', width: mesh.edge_width ?? 2, radius: (mesh.vertex_size ?? mesh.point_size ?? 14) / 2};
+      return {curve, projection:mesh.coordinate_space==='screen'?screen:coordinates, neighbours:mesh.neighbours, id: mesh.id, pickable: mesh.pickable !== false, selectable:mesh.selectable === true, draggable:mesh.draggable === true, points, colors, indices, topology, sizeSpace:mesh.marker_space || 'pixel', width: mesh.edge_width ?? 2, radius: (mesh.vertex_size ?? mesh.point_size ?? 14) / 2};
     });
+    const style=next.meshes.find(m=>m.snap_color||m.selection_color||m.axis_ticks?.snap_color||m.axis_ticks?.selection_color);
+    colors={snap_color:next.snap_color??style?.snap_color??style?.axis_ticks?.snap_color,
+      selection_color:next.selection_color??style?.selection_color??style?.axis_ticks?.selection_color};
     frame = next.frame;
     meshes = values;
     selectionController.replace(frame, values.filter(mesh=>mesh.pickable&&mesh.selectable).map(mesh=>({
-      ...nativeGeometrySelectionObject({objectId:mesh.id,points:mesh.points,indices:mesh.indices,topology:mesh.topology,coordinates,
+      ...nativeGeometrySelectionObject({objectId:mesh.id,points:mesh.points,indices:mesh.indices,topology:mesh.topology,coordinates:mesh.projection,
         width:()=>pixelSize(mesh,mesh.width),radius:()=>pixelSize(mesh,mesh.radius)}),
       pickable:mesh.pickable,selectable:mesh.selectable,neighbours:mesh.neighbours,
       // Preserve the retained picker's nearest/tie/tolerance semantics.
@@ -60,7 +65,7 @@ export function createRetainedPlotView({ coordinates, renderer, pixelRatio = ()=
   }
 
   function projected(mesh) {
-    return mesh.points.map(point => coordinates.worldToScreen(point));
+    return mesh.points.map(point => mesh.projection.worldToScreen(point));
   }
 
   function pixelSize(mesh,size) {
@@ -76,7 +81,7 @@ export function createRetainedPlotView({ coordinates, renderer, pixelRatio = ()=
     return result;
   }
 
-  function render() {
+  function render({snapIds=[]}={}) {
     const revision=JSON.stringify([coordinates.snapshot?.()??coordinates.affineWorldToScreen?.()??null,deviceRatio()]);
     if(coordinateRevision!==null&&revision!==coordinateRevision)selectionController.invalidateCoordinates();
     coordinateRevision=revision;scene.beginFrame();
@@ -101,7 +106,7 @@ export function createRetainedPlotView({ coordinates, renderer, pixelRatio = ()=
       }
     }
     nativeLabelLayer?.render(scene,frame);syncNativeLabels();
-    selectionController.render(scene,{pixelRatio:deviceRatio(),coordinateSpace:'css-pixel'});
+    selectionController.render(scene,{...colors,snapIds,pixelRatio:deviceRatio(),coordinateSpace:'css-pixel'});
     return scene.commit(renderer);
   }
 
