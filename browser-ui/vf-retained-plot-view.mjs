@@ -46,14 +46,14 @@ export function createRetainedPlotView({ coordinates, renderer, pixelRatio = ()=
       }
       const curve = mesh.analytic_curve === undefined ? null : curveContract(mesh.analytic_curve);
       if (curve && (mesh.selectable || mesh.draggable || !['line-list','line-strip'].includes(topology))) throw TypeError('analytic curve interaction/topology unsupported');
-      return {curve, id: mesh.id, pickable: mesh.pickable !== false, selectable:mesh.selectable === true, draggable:mesh.draggable === true, points, colors, indices, topology, sizeSpace:mesh.marker_space || 'pixel', width: mesh.edge_width ?? 2, radius: (mesh.vertex_size ?? mesh.point_size ?? 14) / 2};
+      return {curve, neighbours:mesh.neighbours, id: mesh.id, pickable: mesh.pickable !== false, selectable:mesh.selectable === true, draggable:mesh.draggable === true, points, colors, indices, topology, sizeSpace:mesh.marker_space || 'pixel', width: mesh.edge_width ?? 2, radius: (mesh.vertex_size ?? mesh.point_size ?? 14) / 2};
     });
     frame = next.frame;
     meshes = values;
     selectionController.replace(frame, values.filter(mesh=>mesh.pickable&&mesh.selectable).map(mesh=>({
       ...nativeGeometrySelectionObject({objectId:mesh.id,points:mesh.points,indices:mesh.indices,topology:mesh.topology,coordinates,
         width:()=>pixelSize(mesh,mesh.width),radius:()=>pixelSize(mesh,mesh.radius)}),
-      pickable:mesh.pickable,selectable:mesh.selectable,
+      pickable:mesh.pickable,selectable:mesh.selectable,neighbours:mesh.neighbours,
       // Preserve the retained picker's nearest/tie/tolerance semantics.
       hitTest:(point,options)=>hitTest(point,options)?.id===mesh.id
     })));

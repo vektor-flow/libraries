@@ -72,14 +72,35 @@ export function createSelectionController({enabled=true,detailThreshold=48,hyste
     advanceRevision();invalidate();scope=nextScope;objects=next;selected=new Set([...selected].filter(id=>next.has(id)&&next.get(id).selectable!==false));
     detailed=new Map([...detailed].filter(([id])=>selected.has(id)));
   }
-  function selectAt(point,{additive=false,clicks=1,...options}={}) {
+  const available=id=>{const o=objects.get(id);return o&&o.selectable!==false&&o.pickable!==false};
+  function selectId(id,{additive=false,shiftKey=false,ctrlKey=false,metaKey=false,clicks=1}={}){
+    live();if(!enabled)return selection();
+    const toggle=ctrlKey||metaKey;
+    if(!toggle&&!shiftKey&&!additive)selected.clear();
+    if(!available(id))return selection();
+    const hit=objects.get(id);
+    const target=hit.clickTargets?.[Math.min(clicks,hit.clickTargets.length)-1]??id;
+    const group=new Set([target]);
+    if(clicks>1&&!hit.clickTargets){
+      for(const key of group){
+        for(const neighbour of objects.get(key)?.neighbours?.()??[])if(available(neighbour))group.add(neighbour);
+        if(clicks===2)break;
+      }
+    }
+    const remove=toggle&&selected.has(target);
+    for(const key of group)if(objects.get(key)?.selectable!==false){if(remove)selected.delete(key);else selected.add(key)}
+    return selection();
+  }
+  function selectAll(){
+    live();if(enabled)selected=new Set([...objects.keys()].filter(available));
+    return selection();
+  }
+  function selectAt(point,{clicks=1,...options}={}) {
     live();if(!enabled)return selection();
     if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite)||!Number.isInteger(clicks)||clicks<1)throw new TypeError('finite screen point and positive click count required');
     let hit=null;
-    for(const object of objects.values())if(object.pickable!==false&&object.selectable!==false&&object.hitTest?.(point,options))hit=object;
-    const target=hit&&(hit.clickTargets?.[Math.min(clicks,hit.clickTargets.length)-1]??hit.id);
-    if(!additive)selected.clear();if(target&&objects.get(target).selectable!==false)selected.add(target);
-    return selection();
+    for(const object of objects.values())if(available(object.id)&&object.hitTest?.(point,options))hit=object;
+    return selectId(hit?.id,{...options,clicks});
   }
   function selectRectangle(rectangle,{additive=false}={}) {
     live();if(!enabled)return selection();
@@ -112,7 +133,7 @@ export function createSelectionController({enabled=true,detailThreshold=48,hyste
     return {outerPaths:copyPaths(prepare('outer',regions,m.radius+m.width/2,[context,m],m.tolerance)),innerPaths:copyPaths(prepare('inner',regions,m.radius-m.width/2,[context,m],m.tolerance))};
   }
   function clearSelection(){live();selected.clear();detailed.clear();invalidate()}
-  return Object.freeze({replace,registerObjects,removeObjects,invalidateCoordinates(){live();advanceRevision();invalidate()},strokeMetrics:metrics,selectAt,selectRectangle,revision:()=>revision,subscribeRevision(fn){live();if(typeof fn!=='function')throw TypeError('revision listener required');revisionListeners.add(fn);return()=>revisionListeners.delete(fn)},isEnabled:()=>enabled,selection,clearSelection,outlines,render,layerPaths,renderLayer:(context,options={})=>renderMergedSelectionLayer(context,{...options,...layerPaths(),color:selectionColor}),
+  return Object.freeze({replace,registerObjects,removeObjects,invalidateCoordinates(){live();advanceRevision();invalidate()},strokeMetrics:metrics,selectAt,selectId,selectAll,selectRectangle,revision:()=>revision,subscribeRevision(fn){live();if(typeof fn!=='function')throw TypeError('revision listener required');revisionListeners.add(fn);return()=>revisionListeners.delete(fn)},isEnabled:()=>enabled,selection,clearSelection,outlines,render,layerPaths,renderLayer:(context,options={})=>renderMergedSelectionLayer(context,{...options,...layerPaths(),color:selectionColor}),
     preparationStats(){return Object.freeze({unionComputations,cacheHits,entries:prepared.size})},
     presentation(){return Object.freeze([...selected].map(id=>Object.freeze({id,detail:detailed.get(id)===true})))},
     setEnabled(value){live();advanceRevision();enabled=Boolean(value);if(!enabled)clearSelection()},
@@ -152,8 +173,10 @@ export function bindSelectionInput(element,controller,{onChange=()=>{},onMarquee
     try{if(current.box&&current.dragged&&current.start[0]!==current.end[0]&&current.start[1]!==current.end[1]){controller.selectRectangle([...current.start,...current.end],{additive:current.additive});onChange(controller.selection());e.preventDefault?.();}}
     finally{try{if(current.box)release(current.id)}finally{onMarquee(null)}}
   };
-  const click=e=>{if(!usable()||!allowClick||e.button!==0)return;allowClick=false;controller.selectAt(local(e),{clicks:Math.max(1,e.detail||1),additive:e.shiftKey});onChange(controller.selection())};
-  const key=e=>{if(e.key!=='Escape'||!usable())return;e.preventDefault?.();if(active){cancel();return;}controller.clearSelection();onChange(controller.selection())};
+  const click=e=>{if(!usable()||!allowClick||e.button!==0)return;allowClick=false;controller.selectAt(local(e),{clicks:Math.max(1,e.detail||1),shiftKey:e.shiftKey,ctrlKey:e.ctrlKey,metaKey:e.metaKey});onChange(controller.selection())};
+  const key=e=>{if(!usable())return;
+    if((e.ctrlKey||e.metaKey)&&e.key?.toLowerCase()==='a'){e.preventDefault?.();cancel();onChange(controller.selectAll());return;}
+    if(e.key!=='Escape')return;e.preventDefault?.();if(active){cancel();return;}controller.clearSelection();onChange(controller.selection())};
   const pointercancel=e=>{if(active?.id===e.pointerId)cancel()};
   const window=element.ownerDocument?.defaultView;
   window?.addEventListener?.('scroll',cancel,true);
