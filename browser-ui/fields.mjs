@@ -17,9 +17,49 @@ out vec4 outColor;
 uniform float t,n,N;
 uniform sampler2D cmap;
 `;
-export function signedFieldSource(expression,range,size=32){
+export function signedFieldSource(expression,range,size=32,edgeWeights,reversed){
   if(!Number.isSafeInteger(size)||size<1)throw RangeError('Invalid field capacity');
   const result=rangeGlsl('meanColor+c/max(total,1e-6)',range,true);
+  // The contributing color of a gradient edge varies along its projection.
+  // Compute its mean and signed deviations in one pass over the boundary.
+  if(edgeWeights){
+    const functions=edgeWeights.map((expr,i)=>expr?`
+      float weight${i}(float x){
+        float y=0.,r=abs(x),phi=x<0.?3.14159265:0.;
+        return float(${expr});
+      }`:'').join('');
+    const cases=edgeWeights.map((expr,i)=>expr?`
+      if(i==${i}){
+        ${reversed?.[i]?"h=1.-h;":""}
+        float a=weight${i}(h),b=weight${i}(h-1.);
+        vec4 mid=(sourceC[i]+endC[i])*.5;
+        vec4 color=mid+(sourceC[i]-mid)*(a-b)/max(abs(a)+abs(b),1e-6);
+        return ${rangeGlsl('color',range,true)};
+      }`:'').join('');
+    return header+`
+      uniform vec4 sourceC[${size}],endC[${size}];
+      uniform vec2 segA[${size}],segB[${size}];
+      ${functions}
+      vec4 edgeColor(int i,float h){${cases}
+        return sourceC[i];
+      }
+      float evaluate(float x,float y,float r,float phi){return float(${expression});}
+      void main(){
+        vec4 meanColor=vec4(0.),c=vec4(0.);
+        float total=0.,sum=0.;
+        for(int i=0;i<${size};i++){
+          vec2 d=segB[i]-segA[i];
+          float h=clamp(dot(uv-segA[i],d)/max(dot(d,d),1e-12),0.,1.);
+          vec4 color=edgeColor(i,h);
+          d=uv-(segA[i]+h*d);
+          float r=length(d),w=evaluate(d.x,d.y,r,r==0.?0.:atan(d.y,d.x));
+          meanColor+=color; c+=color*w; total+=abs(w); sum+=w;
+        }
+        meanColor/=float(${size});
+        c-=meanColor*sum;
+        outColor=${result};
+      }`;
+  }
   function blend(name,delta){
     return `vec4 ${name}(vec2 q){
       vec4 c=vec4(0.); float total=0.;

@@ -30,17 +30,17 @@ export function createFieldRenderer(canvas,{blend=false,buildScreenSpaceSimplexV
     const ramp=Array.from({length:256},(_,i)=>sampleMap(stops,i/255).map(v=>Math.round(v*255)));
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(ramp.flat()));
   }
-  function programFor({channels,sources},range){
+  function programFor({channels,sources,edgeWeights,reversed},range){
     const size=sources||!channels?Math.max(1,sources?.length??0):0;
-    const key=JSON.stringify([channels,size,range]);
+    const key=JSON.stringify([channels,size,range,edgeWeights,reversed]);
     if(programs.has(key))return programs.get(key);
-    const source=size?signedFieldSource(channels?.[0]??'1.0',range,size):coordinateFieldSource(channels,range);
+    const source=size?signedFieldSource(channels?.[0]??'1.0',range,size,edgeWeights,reversed):coordinateFieldSource(channels,range);
     const program=gl.createProgram(),fragment=shader(gl.FRAGMENT_SHADER,source);
     gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
     gl.deleteShader(fragment);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
     const u={};
-    for(const name of ['kind','count','t','N','sourceP','segA','segB','sourceC','meanColor'])
+    for(const name of ['kind','count','t','N','sourceP','segA','segB','sourceC','endC','meanColor'])
       u[name]=gl.getUniformLocation(program,name);
     gl.useProgram(program);
     if(programs.size>=32){
@@ -82,7 +82,8 @@ export function createFieldRenderer(canvas,{blend=false,buildScreenSpaceSimplexV
       }
       if(sources){
         gl.uniform4fv(u.sourceC,colors.flat());
-        gl.uniform4fv(u.meanColor,colors[0].map((_,k)=>colors.reduce((sum,c)=>sum+c[k],0)/colors.length));
+        if(field.endColors)gl.uniform4fv(u.endC,field.endColors.flat());
+        else gl.uniform4fv(u.meanColor,colors[0].map((_,k)=>colors.reduce((sum,c)=>sum+c[k],0)/colors.length));
         gl.uniform2fv(lines?u.segA:u.sourceP,sources.flat());
         if(lines)gl.uniform2fv(u.segB,[...sources.slice(1),sources[0]].flat());
       }
